@@ -42,6 +42,7 @@ export type PlusPurchaseResult =
   | { kind: 'error'; active: false; message: string };
 
 let purchasesConfigured = false;
+let identitySync: Promise<void> | undefined;
 
 function getApiKey() {
   if (Platform.OS !== 'ios') return null;
@@ -64,10 +65,33 @@ async function getPurchases() {
   const Purchases = module.default;
 
   if (!purchasesConfigured) {
+    // Configure with the existing identity first, preserving Build 18 purchases.
     Purchases.configure({ apiKey });
     purchasesConfigured = true;
   }
 
+  return Purchases;
+}
+
+// Bind the RevenueCat customer to the authenticated Supabase user.
+// Never accept a customer ID supplied by a narration request.
+export async function ensurePlusPurchaseIdentity() {
+  const Purchases = await getPurchases();
+  if (!Purchases) throw new Error('purchase-service-unavailable');
+
+  if (!identitySync) {
+    identitySync = (async () => {
+      const { supabase } = await import('@/lib/supabase');
+      const { ensureSupabaseSession } = await import('@/services/supabaseSession');
+      const userId = await ensureSupabaseSession(supabase);
+      const customerId = 'broomstick:' + userId;
+      if (await Purchases.getAppUserID() !== customerId) {
+        await Purchases.logIn(customerId);
+      }
+    })().finally(() => { identitySync = undefined; });
+  }
+
+  await identitySync;
   return Purchases;
 }
 
@@ -144,10 +168,11 @@ export async function getPlusStoreSnapshot(): Promise<PlusStoreSnapshot> {
   }
 
   try {
-    const [customerInfo, offerings] = await Promise.all([
-      Purchases.getCustomerInfo(),
-      Purchases.getOfferings(),
-    ]);
+    // Offline launches must retain the SDK's cached entitlement. Identity
+    // synchronization is required for new purchases and online narration only.
+    await ensurePlusPurchaseIdentity().catch(() => undefined);
+    const customerInfo = await Purchases.getCustomerInfo();
+    const offerings = await Purchases.getOfferings().catch(() => null);
 
     const selected = choosePlusPackage(offerings);
 
@@ -182,6 +207,7 @@ export async function purchaseBroomstickPlus(): Promise<PlusPurchaseResult> {
   }
 
   try {
+    await ensurePlusPurchaseIdentity();
     const offerings = await Purchases.getOfferings();
     const selected = choosePlusPackage(offerings);
 
@@ -231,6 +257,7 @@ export async function restoreBroomstickPlus(): Promise<PlusPurchaseResult> {
   }
 
   try {
+    await ensurePlusPurchaseIdentity();
     const customerInfo = await Purchases.restorePurchases();
 
     return {
