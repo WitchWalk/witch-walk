@@ -587,7 +587,7 @@ const styles = StyleSheet.create({
   },
 
   imageShade: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(8, 5, 12, 0.22)',
   },
 
