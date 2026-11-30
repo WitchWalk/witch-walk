@@ -643,7 +643,7 @@ const styles = StyleSheet.create({
   },
 
   heroShade: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(8, 5, 12, 0.28)',
   },
 
