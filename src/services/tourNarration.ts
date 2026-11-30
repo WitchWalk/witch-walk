@@ -131,6 +131,12 @@ export async function resolveTourNarration(
       process.env
         .EXPO_PUBLIC_BROOMSTICK_DEV_NARRATION_TOKEN;
 
+    if (!(__DEV__ && devToken)) {
+      const { ensurePlusPurchaseIdentity } =
+        await import('@/services/plusPurchase');
+      await ensurePlusPurchaseIdentity();
+    }
+
     const { data, error } =
       await supabase.functions.invoke(
         EDGE_FUNCTION,
@@ -147,6 +153,12 @@ export async function resolveTourNarration(
       );
 
     if (error) {
+      const status = (error as { context?: { status?: number } }).context?.status;
+      // An explicit entitlement denial is not a network failure.
+      if (status === 403) {
+        await removeCachedTourNarration(attractionId);
+        return { kind: 'unavailable', attractionId, reason: 'not-entitled' };
+      }
       return (
         cached ?? {
           kind: 'unavailable',
@@ -160,13 +172,8 @@ export async function resolveTourNarration(
       (data ?? {}) as NarrationFunctionResponse;
 
     if (result.status === 'forbidden') {
-      return (
-        cached ?? {
-          kind: 'unavailable',
-          attractionId,
-          reason: 'not-entitled',
-        }
-      );
+      await removeCachedTourNarration(attractionId);
+      return { kind: 'unavailable', attractionId, reason: 'not-entitled' };
     }
 
     if (
